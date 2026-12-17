@@ -26,7 +26,7 @@ class _GameScreenState extends State<GameScreen> {
   bool cardFlipped = false;
   bool resFlipped = false;
   int resFlipNo = -1;
-  String? nightSel;
+  String? nightKill, nightSel;
   int nightSelNo = -1;
   String? pullSel;
   String? outType; // انغتلت/انقنصت (بعد الصبح)
@@ -129,11 +129,20 @@ class _GameScreenState extends State<GameScreen> {
     final r = app.meState['role'];
     final n = app.night!;
     if (n['killer'] == true) {
-      return r != 'mafiaSheikh' ? 'شيخكم طالع — اختاروا مين تغتالوا الليلة (الأكثرية بتقرر)' : 'اختار مين بدكم تغتالوا الليلة';
+      if (n['double'] == true) {
+        return nightKill != null ? '🤐 2 من 2 — اختار مين بدك تسكّته بكرة' : '🔪 1 من 2 — إنت اللي بتغتال الليلة، اختار مين';
+      }
+      return switch (r) {
+        'mafiaSheikh' => 'اختار مين بدكم تغتالوا الليلة',
+        'mafiaGirl' => '🔪 إنتي اللي بتغتالي الليلة — اختاري مين',
+        _ => '🔪 إنت اللي بتغتال الليلة — اختار مين',
+      };
     }
+    final b = n['boss'] as Map?;
+    final boss = b == null || b['role'] == 'mafiaSheikh' ? 'شيخ المافيا' : '${b['name']}';
     return switch (r) {
-      'mafiaGirl' => 'اقترحي على شيخ المافيا مين تغتالوا',
-      'mafia' => 'اقترح على شيخ المافيا مين تغتالوا',
+      'mafiaGirl' => 'اقترحي على $boss مين تغتالوا',
+      'mafia' => 'اقترح على $boss مين تغتالوا',
       'mafiaBoy' => 'اختار مين بدك تسكّته بكرة',
       'doctor' => 'اختاري مين بدك تحمي الليلة (بتقدري تحمي حالك)',
       'sniper' => n['bullet'] == true ? 'اختار مين بدك تقنص (معك طلقة وحدة) — أو ولا حدا' : 'طلقتك خلصت — مين بتشك إنه مافيا؟',
@@ -153,11 +162,12 @@ class _GameScreenState extends State<GameScreen> {
   Widget _night(AppState app) {
     final s = app.s!;
     if (nightSelNo != s['nightNo']) {
-      nightSel = null;
+      nightSel = nightKill = null;
       nightSelNo = s['nightNo'];
     }
     final n = app.night!;
-    final sug = (n['suggest'] as List?) ?? [];
+    final isDouble = n['double'] == true, step2 = isDouble && nightKill != null;
+    final sug = step2 ? [] : (n['suggest'] as List?) ?? [];
     final votes = <String, int>{};
     for (final x in sug) {
       votes[x['to']] = (votes[x['to']] ?? 0) + 1;
@@ -167,13 +177,13 @@ class _GameScreenState extends State<GameScreen> {
       for (final p in app.players.where((p) => p['playing'] == true))
         () {
           final out = p['surrendered'] == true, self = p['id'] == app.myId;
-          final v = votes[p['id']] ?? 0;
+          final v = votes[p['id']] ?? 0, doomed = step2 && nightKill == p['id'];
           return PlayerTile(
             p,
-            sub: out ? 'طالع' : self ? 'إنت' : v > 0 ? '$v ${v > 1 ? 'أصوات' : 'صوت'}' : 'لاعب',
+            sub: out ? 'طالع' : doomed ? '🔪 رح تغتاله' : self ? 'إنت' : v > 0 ? '$v ${v > 1 ? 'أصوات' : 'صوت'}' : 'لاعب',
             subRed: v > 0,
             selected: nightSel == p['id'],
-            disabled: out || (self && !canSelf),
+            disabled: out || (self && !canSelf) || doomed,
             onTap: () {
               app.vibrate();
               setState(() => nightSel = p['id']);
@@ -183,7 +193,7 @@ class _GameScreenState extends State<GameScreen> {
       PlayerTile(
         const {'name': 'ولا حدا'},
         none: true,
-        sub: 'تخطّي الليلة',
+        sub: step2 ? 'بدون تسكيت' : isDouble ? 'بدون اغتيال' : 'تخطّي الليلة',
         selected: nightSel == 'none',
         onTap: () {
           app.vibrate();
@@ -208,9 +218,22 @@ class _GameScreenState extends State<GameScreen> {
           onTap: nightSel == null
               ? null
               : () {
-                  app.emit('pick', {'target': nightSel == 'none' ? null : nightSel});
+                  String? val(String? x) => x == 'none' ? null : x;
                   app.vibrate(2);
+                  if (isDouble && !step2) {
+                    setState(() {
+                      nightKill = nightSel;
+                      nightSel = null;
+                    });
+                    return;
+                  }
+                  app.emit('pick', step2 ? {'target': val(nightKill), 'silence': val(nightSel)} : {'target': val(nightSel)});
                 }),
+      if (step2)
+        TextBtn('رجوع لاختيار الاغتيال', () => setState(() {
+              nightSel = nightKill;
+              nightKill = null;
+            }), color: C.muted),
       const SizedBox(height: 10),
       const Text('خلّي شاشتك لحالك 🤫', textAlign: TextAlign.center, style: tsMuted),
     ]);
@@ -229,8 +252,13 @@ class _GameScreenState extends State<GameScreen> {
           ])
         : ResultFace(children: [
             const Text('🌙', style: TextStyle(fontSize: 64)),
-            t != null ? Avatar(t['avatar'], t['name'], size: 64) : const Text('🚫', style: TextStyle(fontSize: 48)),
-            Text('اخترت: ${t != null ? t['name'] : 'ولا حدا'}', textAlign: TextAlign.center, style: lalezar(24, C.text)),
+            if (res['kind'] == 'double') ...[
+              Text('🔪 اغتيال: ${t != null ? t['name'] : 'ولا حدا'}', textAlign: TextAlign.center, style: lalezar(24, C.text)),
+              Text('🤐 تسكيت: ${res['silence'] ?? 'ولا حدا'}', textAlign: TextAlign.center, style: lalezar(24, C.text)),
+            ] else ...[
+              t != null ? Avatar(t['avatar'], t['name'], size: 64) : const Text('🚫', style: TextStyle(fontSize: 48)),
+              Text('اخترت: ${t != null ? t['name'] : 'ولا حدا'}', textAlign: TextAlign.center, style: lalezar(24, C.text)),
+            ],
             const Text('اختيارك انحفظ 🤫', style: tsMuted),
           ]);
     return Padding(
@@ -564,6 +592,7 @@ class BoardView extends StatelessWidget {
     final night = s['stage'] == 'night';
     final all = (s['allRoles'] as Map?)?.cast<String, dynamic>();
     final picks = (s['allPicks'] as Map?)?.cast<String, dynamic>() ?? {};
+    final hush = (s['allSilences'] as Map?)?.cast<String, dynamic>() ?? {};
     final who = ((s['progress'] as Map?)?['who'] as List?)?.toSet() ?? {};
     List<Widget> head;
     if (app.isHost) {
@@ -595,6 +624,7 @@ class BoardView extends StatelessWidget {
             final t = picks[p['id']] as String?;
             final tName = t == null ? 'ولا حدا' : '${app.pById(t)?['name'] ?? ''}';
             pick = picks.containsKey(p['id']) ? ' ← $tName' : ' …';
+            if (hush.containsKey(p['id'])) pick += ' · 🤐 ${app.pById(hush[p['id']])?['name'] ?? 'ولا حدا'}';
           } else if (night && !out && who.contains(p['id'])) {
             pick = ' ✓';
           }

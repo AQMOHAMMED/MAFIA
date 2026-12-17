@@ -143,8 +143,10 @@ function broadcast(room) {
         pick: pick === undefined ? null : pick,
         result: room.night.results[p.id] || null,
         killer: isKiller(room, p),
+        double: isDouble(room, p),
+        boss: isMafia ? (b => b && { name: b.name, role: b.role })(killerOf(room)) : null,
         bullet: p.role === 'sniper' ? !p.bulletUsed : null,
-        // شيخ المافيا (أو اللي بيقرر) بيشوف اقتراحات جماعته
+        // اللي بيغتال بيشوف اقتراحات جماعته
         suggest: isKiller(room, p)
           ? Object.entries(room.night.picks)
               .map(([id, t]) => [room.players.find(x => x.id === id), t])
@@ -161,6 +163,7 @@ function broadcast(room) {
       allRoles: seeAll ? Object.fromEntries(room.players.map(x => [x.id, x.role])) : null,
       // الهوست بيشوف اختيارات الليل وهي بتصير
       allPicks: seeAll && room.stage === 'night' && room.night ? room.night.picks : null,
+      allSilences: seeAll && room.stage === 'night' && room.night ? room.night.silences : null,
     });
   }
   // نحدّث حالة "بيلعب هلأ" للأصدقاء
@@ -168,15 +171,19 @@ function broadcast(room) {
 }
 
 /* ---------- الليل ---------- */
-// مين بيقرر الاغتيال: شيخ المافيا، وإذا طلع، كل المافيا الباقيين (ما عدا ولد المافيا) بيصوّتوا
-function isKiller(room, p) {
-  if (!p.role || p.surrendered || teamOf(p) !== 'mafia') return false;
-  const sheikh = alivePlayers(room).find(x => x.role === 'mafiaSheikh');
-  if (sheikh) return p.id === sheikh.id;
-  const others = alivePlayers(room).filter(x => teamOf(x) === 'mafia' && x.role !== 'mafiaBoy');
-  if (others.length) return p.role !== 'mafiaBoy';
-  return p.role === 'mafiaBoy'; // ما ضل غير ولد المافيا
+// مين بيغتال الليلة: واحد بس، والدور بينتقل بالترتيب لما حدا يطلع
+const KILL_ORDER = ['mafiaSheikh', 'mafiaGirl', 'mafia', 'mafiaBoy'];
+function killerOf(room) {
+  const alive = alivePlayers(room);
+  for (const role of KILL_ORDER) {
+    const p = alive.find(x => x.role === role);
+    if (p) return p;
+  }
+  return null;
 }
+const isKiller = (room, p) => killerOf(room) === p;
+// ولد المافيا لما يوصله الاغتيال بيضل يسكّت كمان: اختيارين بنفس الليلة
+const isDouble = (room, p) => p.role === 'mafiaBoy' && isKiller(room, p);
 
 function nightResult(room, p, target) {
   const t = target && room.players.find(x => x.id === target);
@@ -205,15 +212,8 @@ function resolveNight(room) {
   const events = [];
 
   // الاغتيال
-  let killTarget = null, killerP = null;
-  const killers = alive.filter(p => isKiller(room, p));
-  if (killers.length === 1) { killerP = killers[0]; killTarget = n.picks[killerP.id] || null; }
-  else if (killers.length > 1) {
-    const votes = {};
-    for (const k of killers) { const t = n.picks[k.id]; if (t) votes[t] = (votes[t] || 0) + 1; }
-    const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
-    if (best) { killTarget = best[0]; killerP = killers.find(k => n.picks[k.id] === killTarget); }
-  }
+  const killerP = killerOf(room);
+  const killTarget = (killerP && n.picks[killerP.id]) || null;
   const doc = pickOf('doctor');
   if (doc && doc.t) doc.p.facts.protects++;
   const outs = [];
@@ -245,8 +245,9 @@ function resolveNight(room) {
   // التسكيت (بيضل لآخر النهار)
   const mb = pickOf('mafiaBoy');
   room.silenced = null;
-  if (mb && mb.t && !killers.includes(mb.p)) {
-    const t = room.players.find(x => x.id === mb.t);
+  const hush = mb && (mb.p === killerP ? n.silences[mb.p.id] : mb.t);
+  if (hush) {
+    const t = room.players.find(x => x.id === hush);
     if (t && !t.surrendered) { room.silenced = { id: t.id, name: t.name }; mb.p.facts.silenced++; events.push({ t: 'silence', pid: t.id, name: t.name }); }
   }
 
@@ -500,12 +501,12 @@ io.on('connection', socket => {
     room.nightNo += 1;
     room.stage = 'night';
     room.silenced = null;
-    room.night = { picks: {}, results: {} };
+    room.night = { picks: {}, silences: {}, results: {} };
     broadcast(room);
   });
 
   on('pick', d => {
-    const { target } = obj(d);
+    const { target, silence } = obj(d);
     if (!active() || room.stage !== 'night' || !room.night || !player.role || player.surrendered) return;
     if (room.night.picks[player.id] !== undefined) return;
     let t = null;
@@ -515,8 +516,19 @@ io.on('connection', socket => {
       if (x.id === player.id && player.role !== 'doctor') return fail('ما بتقدر تختار حالك');
       t = x.id;
     }
+    let hush = null;
+    if (silence && isDouble(room, player)) {
+      hush = room.players.find(p => p.id === silence && p.role && !p.surrendered);
+      if (!hush) return fail('اختار لاعب موجود');
+      if (hush.id === player.id) return fail('ما بتقدر تختار حالك');
+      if (hush.id === t) return fail('اختار واحد تغتاله وواحد ثاني تسكّته');
+    }
     room.night.picks[player.id] = t;
     room.night.results[player.id] = nightResult(room, player, t);
+    if (isDouble(room, player)) {
+      room.night.silences[player.id] = hush ? hush.id : null;
+      Object.assign(room.night.results[player.id], { kind: 'double', silence: hush ? hush.name : null });
+    }
     // الليل ما بيخلص لحاله: الهوست بيطلّع الصبح، عشان آخر واحد يلحق يشوف نتيجته
     broadcast(room);
   });

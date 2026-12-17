@@ -527,15 +527,18 @@ function paintHostBar() {
 }
 
 /* ---------- الليل ---------- */
-let nightSel = null, nightSelNo = -1;
+// nightKill: ولد المافيا لما يوصله الاغتيال بيختار مرتين (اغتيال ثم تسكيت)
+let nightSel = null, nightSelNo = -1, nightKill = null;
 function instruction() {
   const role = S.me.role, n = S.me.night;
   if (n.killer) {
-    const killers = role !== 'mafiaSheikh';
-    return killers ? 'شيخكم طالع — اختاروا مين تغتالوا الليلة (الأكثرية بتقرر)' : 'اختار مين بدكم تغتالوا الليلة';
+    if (n.double) return nightKill ? '🤐 2 من 2 — اختار مين بدك تسكّته بكرة' : '🔪 1 من 2 — إنت اللي بتغتال الليلة، اختار مين';
+    return role === 'mafiaSheikh' ? 'اختار مين بدكم تغتالوا الليلة'
+      : role === 'mafiaGirl' ? '🔪 إنتي اللي بتغتالي الليلة — اختاري مين' : '🔪 إنت اللي بتغتال الليلة — اختار مين';
   }
+  const boss = !n.boss || n.boss.role === 'mafiaSheikh' ? 'شيخ المافيا' : n.boss.name;
   return ({
-    mafiaGirl: 'اقترحي على شيخ المافيا مين تغتالوا', mafia: 'اقترح على شيخ المافيا مين تغتالوا',
+    mafiaGirl: `اقترحي على ${boss} مين تغتالوا`, mafia: `اقترح على ${boss} مين تغتالوا`,
     mafiaBoy: 'اختار مين بدك تسكّته بكرة',
     doctor: 'اختاري مين بدك تحمي الليلة (بتقدري تحمي حالك)',
     sniper: n.bullet ? 'اختار مين بدك تقنص (معك طلقة وحدة) — أو ولا حدا' : 'طلقتك خلصت — مين بتشك إنه مافيا؟',
@@ -548,31 +551,37 @@ function nightTop(noEl, progEl) {
   $(progEl).innerHTML = `<span class="dot"></span> اختاروا ${p.done} من ${p.total}`;
 }
 function renderNight() {
-  if (nightSelNo !== S.nightNo) { nightSel = null; nightSelNo = S.nightNo; }
+  if (nightSelNo !== S.nightNo) { nightSel = nightKill = null; nightSelNo = S.nightNo; }
+  const step2 = S.me.night.double && nightKill;
   nightTop('nNo', 'nProg');
   $('nInstr').textContent = instruction();
-  const sug = S.me.night.suggest;
+  const sug = step2 ? null : S.me.night.suggest;
   $('nSugg').classList.toggle('hidden', !(sug && sug.length));
   if (sug && sug.length) $('nSugg').textContent = '🤝 اقتراحات جماعتك: ' + sug.map(s => `${s.from} ← ${pById(s.to)?.name || '؟'}`).join(' · ');
   const votes = {};
   (sug || []).forEach(s => (votes[s.to] = (votes[s.to] || 0) + 1));
   const canSelf = S.me.role === 'doctor';
   const tiles = S.players.filter(p => p.playing).map(p => {
-    const out = p.surrendered, self = p.id === myId, dis = out || (self && !canSelf);
-    const sub = out ? 'طالع' : self ? 'إنت' : votes[p.id] ? `${votes[p.id]} ${votes[p.id] > 1 ? 'أصوات' : 'صوت'}` : 'لاعب';
+    const out = p.surrendered, self = p.id === myId, dis = out || (self && !canSelf) || (step2 && nightKill === p.id);
+    const sub = out ? 'طالع' : step2 && nightKill === p.id ? '🔪 رح تغتاله' : self ? 'إنت' : votes[p.id] ? `${votes[p.id]} ${votes[p.id] > 1 ? 'أصوات' : 'صوت'}` : 'لاعب';
     return `<button class="tile${nightSel === p.id ? ' sel' : ''}" data-t="${p.id}" ${dis ? 'disabled' : ''}>${avatar(p.avatar, p.name, 58)}
       <b>${esc(p.name)}</b><small class="${votes[p.id] ? 'v' : ''}">${sub}</small></button>`;
   });
-  tiles.push(`<button class="tile${nightSel === 'none' ? ' sel' : ''}" data-t="none"><span class="none"><span class="ms">block</span></span><b>ولا حدا</b><small>تخطّي الليلة</small></button>`);
+  tiles.push(`<button class="tile${nightSel === 'none' ? ' sel' : ''}" data-t="none"><span class="none"><span class="ms">block</span></span><b>ولا حدا</b><small>${step2 ? 'بدون تسكيت' : S.me.night.double ? 'بدون اغتيال' : 'تخطّي الليلة'}</small></button>`);
   $('nGrid').innerHTML = tiles.join('');
   $('nGrid').querySelectorAll('.tile').forEach(t => (t.onclick = () => { nightSel = t.dataset.t; vibrate(10); renderNight(); }));
   $('nConfirm').disabled = !nightSel;
+  $('nBack').classList.toggle('hidden', !step2);
 }
 $('nConfirm').onclick = () => {
   if (!nightSel) return;
-  socket.emit('pick', { target: nightSel === 'none' ? null : nightSel });
+  const val = x => (x === 'none' ? null : x);
   vibrate(30);
+  if (!S.me.night.double) return socket.emit('pick', { target: val(nightSel) });
+  if (!nightKill) { nightKill = nightSel; nightSel = null; return renderNight(); }
+  socket.emit('pick', { target: val(nightKill), silence: val(nightSel) });
 };
+$('nBack').onclick = () => { nightSel = nightKill; nightKill = null; renderNight(); };
 let resFlipped = false, resFlipNo = -1;
 function renderNightRes() {
   nightTop('rNo', 'rProg');
@@ -581,6 +590,8 @@ function renderNightRes() {
   let front;
   if (res.kind === 'ask') {
     front = `<div class="hand ${res.answer}">${res.answer === 'up' ? '👍' : '👎'}</div>${avatar(t?.avatar, res.name, 64)}<b>${esc(res.name)}</b>`;
+  } else if (res.kind === 'double') {
+    front = `<div class="moon">🌙</div><b>🔪 اغتيال: ${t ? esc(t.name) : 'ولا حدا'}</b><b>🤐 تسكيت: ${res.silence ? esc(res.silence) : 'ولا حدا'}</b><small>اختيارك انحفظ 🤫</small>`;
   } else {
     front = `<div class="moon">🌙</div>${t ? avatar(t.avatar, t.name, 64) : '<span class="none" style="font-size:48px">🚫</span>'}
       <b>اخترت: ${t ? esc(t.name) : 'ولا حدا'}</b><small>اختيارك انحفظ 🤫</small>`;
@@ -612,7 +623,7 @@ function renderBoard() {
   else if (S.me.role) head = `<div class="center" style="font-size:54px">🪦</div><h1>إنت طالع</h1><p class="sub">كمّل تفرّج على اللعبة… بس بدون ما تحكي 🤫</p>`;
   else head = `<div class="center" style="font-size:54px">👀</div><h1>بتتفرّج</h1>`;
   $('boardHead').innerHTML = head;
-  const all = S.allRoles, picks = S.allPicks || {};
+  const all = S.allRoles, picks = S.allPicks || {}, hush = S.allSilences || {};
   $('boardPTitle').textContent = all ? 'كروت الكل' : 'اللاعبين';
   const who = new Set((S.progress && S.progress.who) || []);
   $('bList').innerHTML = S.players.filter(p => p.playing).map(p => {
@@ -621,7 +632,7 @@ function renderBoard() {
     if (role) right = `<span class="tag ${ROLES[role].team}">${ROLES[role].icon} ${ROLES[role].name}</span>`;
     else if (p.team) right = `<span class="tag ${p.team}">${TEAM_NAME[p.team]}</span>`;
     let pick = '';
-    if (night && all && !p.surrendered) pick = p.id in picks ? `<small class="muted"> ← ${picks[p.id] ? esc(pById(picks[p.id])?.name) : 'ولا حدا'}</small>` : '<small class="muted"> …</small>';
+    if (night && all && !p.surrendered) pick = p.id in picks ? `<small class="muted"> ← ${picks[p.id] ? esc(pById(picks[p.id])?.name) : 'ولا حدا'}${p.id in hush ? ` · 🤐 ${hush[p.id] ? esc(pById(hush[p.id])?.name) : 'ولا حدا'}` : ''}</small>` : '<small class="muted"> …</small>';
     else if (night && !p.surrendered && who.has(p.id)) pick = ' <small style="color:var(--gold)">✓</small>';
     return `<li class="${p.surrendered ? 'dead' : ''}">${avatar(p.avatar, p.name, 36)}<span class="nm">${esc(p.name)}${pick}</span>${right}</li>`;
   }).join('');
