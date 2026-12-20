@@ -29,7 +29,7 @@ class _GameScreenState extends State<GameScreen> {
   String? nightKill, nightSel;
   int nightSelNo = -1;
   String? pullSel;
-  String? outType; // انغتلت/انقنصت (بعد الصبح)
+  String? outType; // اغتيلت/انقنصت (بعد الصبح)
 
   @override
   Widget build(BuildContext context) {
@@ -396,7 +396,7 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            GoldTitle(outType == 'kill' ? '🔪 انغتلت الليلة' : '🎯 انقنصت'),
+            GoldTitle(outType == 'kill' ? '🔪 اغتيلت الليلة' : '🎯 انقنصت'),
             const Sub('خلص دورك… بس فيك تضل تتفرج وما تحكي 🤫'),
             const SizedBox(height: 16),
             GoldButton('تفرّج على اللعبة', onTap: () => setState(() => outType = null)),
@@ -1198,7 +1198,7 @@ class MorningEvent extends StatelessWidget {
 
     switch (e['t']) {
       case 'kill':
-        return row('🔪', '${e['name']} انغتل الليلة', avs: [av(e['pid'])], team: e['team']);
+        return row('🔪', '${e['name']} اغتيل الليلة', avs: [av(e['pid'])], team: e['team']);
       case 'saved':
         return row('⚕️', 'المافيا حاولوا يغتالوا حدا… بس بنت الصالحين حمته!', small: 'ما حدا مات', saved: true);
       case 'snipe':

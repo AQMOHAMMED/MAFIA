@@ -39,7 +39,7 @@ class GameLogScreen extends StatelessWidget {
 
   static (String, String, String?) line(Map e) => switch (e['t']) {
         'vote' => ('🗳️', '${e['name']} طلع تصويت${e['host'] == true ? ' · صار الهوست' : ''}', e['team']),
-        'kill' => ('🔪', '${e['name']} انغتل', e['team']),
+        'kill' => ('🔪', '${e['name']} اغتيل', e['team']),
         'saved' => ('🛡️', 'بنت الصالحين حمت حدا وما حدا مات', null),
         'snipe' => ('🎯', '${e['name']} انقنص', e['team']),
         'sniper' => ('💥', '${e['name']} طلع مع اللي قنصه', e['team']),

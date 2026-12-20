@@ -659,7 +659,7 @@ function evHTML(e, events) {
   const badge = t => `<span class="tag ${t}">${TEAM_NAME[t]}</span>`;
   const pav = id => { const p = S && pById(id); return avatar(p?.avatar, p?.name, 34); };
   switch (e.t) {
-    case 'kill': return `<div class="ev"><span class="ei">🔪</span><span class="et">${esc(e.name)} انغتل الليلة</span><span class="avs">${pav(e.pid)}</span>${badge(e.team)}</div>`;
+    case 'kill': return `<div class="ev"><span class="ei">🔪</span><span class="et">${esc(e.name)} اغتيل الليلة</span><span class="avs">${pav(e.pid)}</span>${badge(e.team)}</div>`;
     case 'saved': return `<div class="ev saved"><span class="ei">⚕️</span><span class="et">المافيا حاولوا يغتالوا حدا… بس بنت الصالحين حمته!<small>ما حدا مات</small></span></div>`;
     case 'snipe': {
       const sn = events.find(x => x.t === 'sniper');
@@ -695,7 +695,7 @@ function showMorning() {
 function showOut(t) {
   const role = S.me.role;
   $('oWrap').innerHTML = `<div class="outcard"><img src="img/cards/${role}.webp" alt=""><div class="stamp">طالع</div></div>
-    <h1>${t === 'kill' ? '🔪 انغتلت الليلة' : '🎯 انقنصت'}</h1>
+    <h1>${t === 'kill' ? '🔪 اغتيلت الليلة' : '🎯 انقنصت'}</h1>
     <p class="sub">خلص دورك… بس فيك تضل تتفرج وما تحكي 🤫</p>
     <button class="btn" id="oOk"><span>تفرّج على اللعبة</span></button>`;
   $('outOv').className = 'overlay on';
@@ -745,7 +745,7 @@ function logLine(e) {
   const b = t => t ? `<span class="tag ${t}">${TEAM_NAME[t]}</span>` : '';
   switch (e.t) {
     case 'vote': return ['🗳️', `${esc(e.name)} طلع تصويت${e.host ? ' · صار الهوست' : ''}`, b(e.team)];
-    case 'kill': return ['🔪', `${esc(e.name)} انغتل`, b(e.team)];
+    case 'kill': return ['🔪', `${esc(e.name)} اغتيل`, b(e.team)];
     case 'saved': return ['🛡️', 'بنت الصالحين حمت حدا وما حدا مات', ''];
     case 'snipe': return ['🎯', `${esc(e.name)} انقنص`, b(e.team)];
     case 'sniper': return ['💥', `${esc(e.name)} طلع مع اللي قنصه`, b(e.team)];
@@ -944,11 +944,11 @@ const STAT_TILES = [
   ['snipeTown', '⚠️', 'قنصت مواطن بالغلط', 'r'], ['kills', '🔪', 'اغتلت وأنا بالمافيا', 'r'],
   ['found', '👎', 'كشفت مافيا وأنا شيخ الصالحين', 'g'], ['silenced', '🤐', 'سكّت حدا وأنا ولد المافيا', 'r'],
   ['pulled', '⛓️', 'سحبت حدا معي وأنا ولد الصالحين', 'g'], ['votedOut', '🙌', 'طلعت تصويت', ''],
-  ['killed', '🌙', 'انغتلت بالليل', ''], ['hosted', '🎙️', 'كنت الهوست', ''],
+  ['killed', '🌙', 'اغتيلت بالليل', ''], ['hosted', '🎙️', 'كنت الهوست', ''],
 ];
 function tilesHTML(s, she) {
   const t = she ? x => x.replace('فزت', 'فاز').replace('حميت', 'حمى').replace('قنصت', 'قنص').replace('اغتلت', 'اغتال').replace('كشفت', 'كشف')
-    .replace('سكّت', 'سكّت').replace('سحبت', 'سحب').replace('طلعت', 'طلع').replace('انغتلت', 'انغتل').replace('كنت', 'كان').replace('وأنا', 'وهو').replace('معي', 'معه') : x => x;
+    .replace('سكّت', 'سكّت').replace('سحبت', 'سحب').replace('طلعت', 'طلع').replace('اغتيلت', 'اغتيل').replace('كنت', 'كان').replace('وأنا', 'وهو').replace('معي', 'معه') : x => x;
   return `<div class="tiles">${STAT_TILES.map(([k, i, l, c]) => `<div class="st ${c}"><div class="top"><b>${s[k] || 0}</b><span class="i">${i}</span></div><span>${t(l)}</span></div>`).join('')}</div>`;
 }
 function favHTML(fav, label) {
